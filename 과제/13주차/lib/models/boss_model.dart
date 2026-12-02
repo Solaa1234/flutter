@@ -1,0 +1,456 @@
+import 'art_assets.dart';
+import 'card_model.dart';
+
+enum BossId {
+  oltrite('동화형 올트리트'),
+  chimeraDragon('키메라 드래곤'),
+  windDragon('1등급 윈드 드래곤');
+
+  final String displayName;
+  const BossId(this.displayName);
+}
+
+enum BossPartType {
+  body('본체'),
+  weapon('무기'),
+  shield('방패');
+
+  final String label;
+  const BossPartType(this.label);
+}
+
+enum BossAttackKind {
+  physical('물리'),
+  magic('마법');
+
+  final String label;
+  const BossAttackKind(this.label);
+}
+
+class BossTurnPattern {
+  final String name;
+  final BossAttackKind attackKind;
+  final bool isAoe;
+  final double patternMultiplier;
+  final String summary;
+
+  const BossTurnPattern({
+    required this.name,
+    required this.attackKind,
+    required this.isAoe,
+    required this.patternMultiplier,
+    required this.summary,
+  });
+}
+
+class BossPartModel {
+  final BossPartType type;
+  final String name;
+  final CardAttribute attribute;
+  final int maxHp;
+  int currentHp;
+  bool isDestroyed;
+
+  BossPartModel({
+    required this.type,
+    required this.name,
+    required this.attribute,
+    required this.maxHp,
+    int? currentHp,
+    this.isDestroyed = false,
+  }) : currentHp = (currentHp ?? maxHp).clamp(0, maxHp);
+
+  int takeDamage(int damage) {
+    if (isDestroyed || damage <= 0) return 0;
+
+    final actualDamage = damage.clamp(0, currentHp);
+    currentHp -= damage;
+    if (currentHp <= 0) {
+      currentHp = 0;
+      isDestroyed = true;
+    }
+    return actualDamage;
+  }
+
+  double get hpRatio => maxHp > 0 ? (currentHp / maxHp).clamp(0.0, 1.0) : 0.0;
+
+  BossPartModel copyWith({
+    BossPartType? type,
+    String? name,
+    CardAttribute? attribute,
+    int? maxHp,
+    int? currentHp,
+    bool? isDestroyed,
+  }) {
+    return BossPartModel(
+      type: type ?? this.type,
+      name: name ?? this.name,
+      attribute: attribute ?? this.attribute,
+      maxHp: maxHp ?? this.maxHp,
+      currentHp: currentHp ?? this.currentHp,
+      isDestroyed: isDestroyed ?? this.isDestroyed,
+    );
+  }
+
+  @override
+  String toString() =>
+      '$name [속성: ${attribute.label}, HP: $currentHp/$maxHp, 파괴: $isDestroyed]';
+}
+
+class BossModel {
+  final BossId id;
+  final String name;
+  final String artAssetPath;
+  final String difficultyLabel;
+  final String strategyHint;
+  final String weaponDestroyMessage;
+  final String shieldDestroyMessage;
+  final double shieldReductionRate;
+  final bool isSinglePart;
+  final BossPartModel body;
+  final BossPartModel weapon;
+  final BossPartModel shield;
+  int enrageStack;
+  int selfBuffStack;
+  final int baseAttack;
+
+  BossModel({
+    this.id = BossId.oltrite,
+    required this.name,
+    this.artAssetPath = ArtAssets.bossOltrite,
+    this.difficultyLabel = '특급',
+    this.strategyHint = '전투 개시! 화속성으로 콩나무 [무기]를 우선 파괴하세요.',
+    this.weaponDestroyMessage =
+        '🌿 [콩나무 파괴!] 전체 공격 패턴이 봉인되고 공격력이 50% 감소합니다!',
+    this.shieldDestroyMessage =
+        '🎵 [하프 파괴!] 보스의 배리어가 해제되어 피해 경감(25%)이 사라집니다!',
+    this.shieldReductionRate = 0.25,
+    this.isSinglePart = false,
+    required this.body,
+    required this.weapon,
+    required this.shield,
+    this.enrageStack = 0,
+    this.selfBuffStack = 0,
+    this.baseAttack = 40000,
+  });
+
+  List<BossPartModel> get parts =>
+      isSinglePart ? [body] : [body, weapon, shield];
+
+  List<BossPartModel> get activeParts =>
+      parts.where((p) => !p.isDestroyed).toList();
+
+  BossPartModel getPart(BossPartType type) {
+    if (isSinglePart) return body;
+    switch (type) {
+      case BossPartType.body:
+        return body;
+      case BossPartType.weapon:
+        return weapon;
+      case BossPartType.shield:
+        return shield;
+    }
+  }
+
+  static CardAttribute weaknessOf(CardAttribute target) {
+    switch (target) {
+      case CardAttribute.fire:
+        return CardAttribute.water;
+      case CardAttribute.water:
+        return CardAttribute.wind;
+      case CardAttribute.wind:
+        return CardAttribute.fire;
+    }
+  }
+
+  List<CardAttribute> get recommendedWeaknessAttributes {
+    if (isSinglePart) {
+      return [weaknessOf(body.attribute)];
+    }
+    final result = <CardAttribute>[weaknessOf(body.attribute)];
+    final weaponWeak = weaknessOf(weapon.attribute);
+    if (!result.contains(weaponWeak)) {
+      result.add(weaponWeak);
+    }
+    final shieldWeak = weaknessOf(shield.attribute);
+    if (!result.contains(shieldWeak)) {
+      result.add(shieldWeak);
+    }
+    return result;
+  }
+
+  bool get isWeaponDestroyed => !isSinglePart && weapon.isDestroyed;
+
+  bool get isShieldDestroyed => isSinglePart || shield.isDestroyed;
+
+  bool get isDefeated => body.isDestroyed || body.currentHp <= 0;
+
+  void increaseEnrageStack() {
+    enrageStack++;
+  }
+
+  void increaseSelfBuffStack() {
+    if (selfBuffStack < 3) {
+      selfBuffStack++;
+    }
+  }
+
+  double get attackMultiplier {
+    double mult = 1.0 + (enrageStack * 0.20) + (selfBuffStack * 0.10);
+    if (isWeaponDestroyed) {
+      mult *= 0.50;
+    }
+    return mult;
+  }
+
+  double get defenseReduction {
+    if (isShieldDestroyed) {
+      return 0.0;
+    }
+    return shieldReductionRate;
+  }
+
+  int calculateTurnAttack() {
+    return (baseAttack * attackMultiplier).round();
+  }
+
+  BossTurnPattern getPatternForTurn(int turn) {
+    final isOdd = turn.isOdd;
+
+    if (id == BossId.chimeraDragon) {
+      if (!isWeaponDestroyed) {
+        if (isOdd) {
+          return const BossTurnPattern(
+            name: '인페르노 브레스',
+            attackKind: BossAttackKind.magic,
+            isAoe: true,
+            patternMultiplier: 1.05,
+            summary: '예고: 홀수턴 · 마법 전체 브레스',
+          );
+        }
+        return const BossTurnPattern(
+          name: '키메라 대지 강타',
+          attackKind: BossAttackKind.physical,
+          isAoe: true,
+          patternMultiplier: 1.0,
+          summary: '예고: 짝수턴 · 물리 전체난동',
+        );
+      }
+
+      if (!isShieldDestroyed) {
+        if (isOdd) {
+          return const BossTurnPattern(
+            name: '화염 잔여 마력탄',
+            attackKind: BossAttackKind.magic,
+            isAoe: false,
+            patternMultiplier: 1.0,
+            summary: '예고: 홀수턴 · 단일 마법탄',
+          );
+        }
+        return const BossTurnPattern(
+          name: '폭풍 발톱 강습',
+          attackKind: BossAttackKind.physical,
+          isAoe: false,
+          patternMultiplier: 1.0,
+          summary: '예고: 짝수턴 · 단일 물리강습',
+        );
+      }
+
+      return BossTurnPattern(
+        name: '용의 격노: 종말의 포효',
+        attackKind: isOdd ? BossAttackKind.magic : BossAttackKind.physical,
+        isAoe: true,
+        patternMultiplier: 1.25,
+        summary: '예고: 부위 전파괴 폭주 · ${isOdd ? '마법' : '물리'} 전체공격',
+      );
+    }
+
+    if (id == BossId.windDragon) {
+      if (turn == 1) {
+        return const BossTurnPattern(
+          name: '질풍의 갈고리 발톱',
+          attackKind: BossAttackKind.physical,
+          isAoe: false,
+          patternMultiplier: 1.0,
+          summary: '예고: 1턴 · 물리 단일강타',
+        );
+      }
+      if (turn == 3) {
+        return const BossTurnPattern(
+          name: '1등급 질풍 브레스',
+          attackKind: BossAttackKind.magic,
+          isAoe: true,
+          patternMultiplier: 1.20,
+          summary: '예고: 3턴(5코) · 강력 마법 전체 브레스!',
+        );
+      }
+      if (isOdd) {
+        return const BossTurnPattern(
+          name: '광풍 발톱 휩쓸기',
+          attackKind: BossAttackKind.physical,
+          isAoe: true,
+          patternMultiplier: 1.10,
+          summary: '예고: 홀수턴 · 물리 전체공격',
+        );
+      }
+      return const BossTurnPattern(
+        name: '폭풍 날개 공명 & 선풍',
+        attackKind: BossAttackKind.magic,
+        isAoe: true,
+        patternMultiplier: 1.05,
+        summary: '예고: 짝수턴 · 자가버프 & 마법 전체공격',
+      );
+    }
+
+    if (!isWeaponDestroyed) {
+      if (isOdd) {
+        return const BossTurnPattern(
+          name: '콩나무 덩굴 강타 & 포효',
+          attackKind: BossAttackKind.physical,
+          isAoe: true,
+          patternMultiplier: 1.0,
+          summary: '예고: 홀수턴 · 물리 전체공격',
+        );
+      }
+      return const BossTurnPattern(
+        name: '동화형 올트리트 마법 파동',
+        attackKind: BossAttackKind.magic,
+        isAoe: true,
+        patternMultiplier: 1.05,
+        summary: '예고: 짝수턴 · 마법 전체공격',
+      );
+    }
+
+    if (!isShieldDestroyed) {
+      if (isOdd) {
+        return const BossTurnPattern(
+          name: '올트리트 단일 물리 일격',
+          attackKind: BossAttackKind.physical,
+          isAoe: false,
+          patternMultiplier: 1.0,
+          summary: '예고: 홀수턴 · 단일 물리강타',
+        );
+      }
+      return const BossTurnPattern(
+        name: '하프 공명 마법탄',
+        attackKind: BossAttackKind.magic,
+        isAoe: false,
+        patternMultiplier: 1.0,
+        summary: '예고: 짝수턴 · 단일 마법탄',
+      );
+    }
+
+    return BossTurnPattern(
+      name: '폭주: 동화의 종말',
+      attackKind: isOdd ? BossAttackKind.physical : BossAttackKind.magic,
+      isAoe: true,
+      patternMultiplier: 1.25,
+      summary: '예고: 부위 전파괴 폭주 · ${isOdd ? '물리' : '마법'} 전체공격',
+    );
+  }
+
+  factory BossModel.createById(BossId id) {
+    switch (id) {
+      case BossId.oltrite:
+        return BossModel.createOltrite();
+      case BossId.chimeraDragon:
+        return BossModel.createChimeraDragon();
+      case BossId.windDragon:
+        return BossModel.createWindDragon();
+    }
+  }
+
+  factory BossModel.createOltrite() {
+    return BossModel(
+      name: '동화형 올트리트',
+      body: BossPartModel(
+        type: BossPartType.body,
+        name: '본체 [올트리트]',
+        attribute: CardAttribute.fire,
+        maxHp: 110000,
+      ),
+      weapon: BossPartModel(
+        type: BossPartType.weapon,
+        name: '콩나무 [무기]',
+        attribute: CardAttribute.wind,
+        maxHp: 52000,
+      ),
+      shield: BossPartModel(
+        type: BossPartType.shield,
+        name: '하프 [방패]',
+        attribute: CardAttribute.fire,
+        maxHp: 42000,
+      ),
+    );
+  }
+
+  factory BossModel.createChimeraDragon() {
+    return BossModel(
+      id: BossId.chimeraDragon,
+      name: '키메라 드래곤',
+      artAssetPath: ArtAssets.bossChimeraDragon,
+      difficultyLabel: '초특급',
+      strategyHint: '전투 개시! 물속성으로 화염 턱 [무기]을 우선 파괴해 브레스를 봉인하세요.',
+      weaponDestroyMessage:
+          '🔥 [화염 턱 파괴!] 인페르노 브레스가 봉인되고 공격력이 50% 감소합니다!',
+      shieldDestroyMessage:
+          '🌪 [폭풍 날개 파괴!] 용의 비늘 배리어(30%)가 해제됩니다!',
+      shieldReductionRate: 0.30,
+      baseAttack: 45000,
+      body: BossPartModel(
+        type: BossPartType.body,
+        name: '본체 [키메라 드래곤]',
+        attribute: CardAttribute.water,
+        maxHp: 135000,
+      ),
+      weapon: BossPartModel(
+        type: BossPartType.weapon,
+        name: '화염 턱 [무기]',
+        attribute: CardAttribute.fire,
+        maxHp: 62000,
+      ),
+      shield: BossPartModel(
+        type: BossPartType.shield,
+        name: '폭풍 날개 [방패]',
+        attribute: CardAttribute.wind,
+        maxHp: 52000,
+      ),
+    );
+  }
+
+  factory BossModel.createWindDragon() {
+    return BossModel(
+      id: BossId.windDragon,
+      name: '1등급 윈드 드래곤',
+      artAssetPath: ArtAssets.bossWindDragon,
+      difficultyLabel: '초특급',
+      strategyHint:
+          '전투 개시! 양옆 파츠가 없는 풍속성 단일 보스입니다! 화속성 카드로 집중 공략하세요.',
+      weaponDestroyMessage: '',
+      shieldDestroyMessage: '',
+      shieldReductionRate: 0.0,
+      isSinglePart: true,
+      baseAttack: 85000,
+      body: BossPartModel(
+        type: BossPartType.body,
+        name: '본체 [윈드 드래곤]',
+        attribute: CardAttribute.wind,
+        maxHp: 280000,
+      ),
+      weapon: BossPartModel(
+        type: BossPartType.weapon,
+        name: '미사용',
+        attribute: CardAttribute.wind,
+        maxHp: 0,
+        isDestroyed: true,
+      ),
+      shield: BossPartModel(
+        type: BossPartType.shield,
+        name: '미사용',
+        attribute: CardAttribute.wind,
+        maxHp: 0,
+        isDestroyed: true,
+      ),
+    );
+  }
+}

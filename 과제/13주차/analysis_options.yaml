@@ -1,0 +1,35 @@
+﻿include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
+
+linter:
+  rules:
+    - directives_ordering
+    - prefer_single_quotes
+    - curly_braces_in_flow_control_structures
+    - always_declare_return_types
+    - sort_child_properties_last
+    - use_super_parameters
+    - prefer_final_locals
+    - prefer_final_in_for_each
+    - prefer_const_constructors
+    - prefer_const_declarations
+    - prefer_is_empty
+    - prefer_is_not_empty
+    - unawaited_futures
+    - unnecessary_lambdas
+    - avoid_redundant_argument_values
+    - avoid_returning_null_for_void
+    - avoid_types_on_closure_parameters
+    - use_enums
+
