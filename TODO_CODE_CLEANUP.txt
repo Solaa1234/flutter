@@ -1,0 +1,81 @@
+======================================================================
+괴리성 밀리언 아서 오마주 (flutter-test1) 코드 정리 및 개선사항 체크리스트
+작성일: 2026-12-07
+대상 브랜치: test.var1 (https://github.com/Solaa1234/flutter/tree/test.var1)
+현재 상태: flutter analyze --no-pub 0건 / flutter test --no-pub 79/79 전체 통과
+======================================================================
+
+[1] 불필요한 레거시 · 데드 코드 정리
+----------------------------------------------------------------------
+1. ArtAssets.fallbackTintColor() 제거
+   - 위치: lib/models/art_assets.dart (line 161, 169)
+   - 내용: 항상 null만 반환하는 함수가 남아 있으며 buildCardArtImage에서 매번 호출·분기 중.
+   - 조치: fallbackTintColor() 삭제 및 buildCardArtImage 단순화.
+
+2. BossModel.createTutorialOltrite() 구버전 별칭 제거
+   - 위치: lib/models/boss_model.dart (line 518), lib/screens/battle_screen.dart (line 221)
+   - 내용: createTutorialDragon()으로 대체된 하위 호환 별칭이 남아 있음.
+   - 조치: battle_screen.dart 호출부를 createTutorialDragon()으로 변경 후 별칭 삭제.
+
+
+[2] 중복 헬퍼 코드 통합
+----------------------------------------------------------------------
+1. 속성 색상 함수(_getAttributeColor / _attributeColor) 4곳 중복 제거
+   - 위치:
+     * lib/screens/battle_screen.dart (line 277)
+     * lib/screens/raid_deck_screen.dart (line 1482)
+     * lib/screens/result_screen.dart (line 50)
+     * lib/widgets/card_detail_dialog.dart (line 270)
+   - 조치: lib/models/card_model.dart의 CardAttribute enum에 `Color get color` getter를 추가하고 4곳의 중복 메서드 삭제.
+
+2. 약점 속성 계산 함수 중복 제거
+   - 위치: lib/screens/battle_screen.dart (_getWeaknessAttribute) vs lib/models/boss_model.dart (BossModel.weaknessOf)
+   - 조치: battle_screen.dart에서 BossModel.weaknessOf()를 직접 사용하도록 통일.
+
+
+[3] 문법 · 스타일 통일 (Effective Dart)
+----------------------------------------------------------------------
+1. 전체 코드 포맷 통일
+   - 현황: 전체 35개 Dart 파일 중 27개 파일이 dart format 기준과 불일치.
+   - 조치: `dart format lib test` 일괄 실행.
+
+2. Dart 3 switch 문 내 불필요한 `break;` 제거
+   - 위치:
+     * lib/engine/combat_engine.dart (lines 555-564)
+     * lib/screens/raid_deck_screen.dart (lines 240-255)
+     * lib/widgets/combat_vfx_overlay.dart (lines 197-212)
+   - 조치: Dart 3 스타일에 맞게 switch case 끝의 불필요한 break; 제거.
+
+3. 변수 선언 스타일 및 비동기 playSfx 호출 통일
+   - 현황: final 타입 추론(686건) / 명시 타입(180건) / var(19건) 혼용,
+           SoundService().playSfx() 48곳 중 12곳만 unawaited() 사용.
+   - 조치: 불필요한 명시 타입/var 정리 및 일관된 비동기 호출 규칙 적용.
+
+4. analysis_options.yaml 검토
+   - 위치: analysis_options.yaml (line 14)
+   - 내용: `deprecated_member_use: ignore` 해제 후 폐기 예정 API 존재 여부 점검 권장.
+
+
+[4] 중장기 구조 개선 권장사항 (파일 분리 및 튜토리얼 고도화)
+----------------------------------------------------------------------
+1. 거대 화면 파일 위젯 분리
+   - lib/screens/battle_screen.dart (5,243줄):
+     * 시네마틱 컷인 위젯(_buildOriginalCinematicCutIn)
+     * 튜토리얼 오버레이/배너(_buildTutorialCenterOverlay, _buildTutorialBattleGuideBanner)
+     * 상태창 HUD(_buildBattleStatusEffectsBar)
+     * 전체 타겟 오버레이(_buildAllyAllTargetOverlay, _buildEnemyAllTargetOverlay)
+     -> lib/widgets/battle/ 하위 파일로 분리 권장.
+   - lib/screens/raid_deck_screen.dart (3,020줄):
+     * 5열 원형 메달 카드 선택 모달 및 필터 바 별도 위젯 분리 권장.
+
+2. 튜토리얼 추가 고도화 (선택)
+   - 지정 카드 외 손패 반투명 마스킹 + 화살표 포인터 표시.
+   - 3~4턴 AI 동료가 플레이어 지정 카드와 동일 속성을 우선 시전하도록 튜토리얼 전용 체인 유도.
+
+
+[5] 다른 기기에서 작업 재개 시 검증 명령어
+----------------------------------------------------------------------
+  flutter pub get
+  flutter analyze --no-pub
+  flutter test --no-pub
+======================================================================
